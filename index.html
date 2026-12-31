@@ -1,0 +1,1464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EarthLens — Global Observatory</title>
+  <script src="https://unpkg.com/globe.gl"></script>
+  <script src="https://unpkg.com/topojson-client@3"></script>
+  <style>
+    :root {
+      --accent: #ffb36b;
+      --accent-soft: #ffd1a6;
+      --accent-bg: rgba(255, 179, 107, 0.16);
+      --accent-border: rgba(255, 179, 107, 0.45);
+      --accent-glow: rgba(255, 179, 107, 0.7);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #05070d;
+      color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
+    #globeViz { width: 100%; height: 100%; }
+
+    .glass {
+      background: rgba(10, 16, 28, 0.65);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      transition: border-color 0.35s ease, box-shadow 0.35s ease;
+    }
+
+    .hud-top-left {
+      position: fixed;
+      top: 20px;
+      left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 10;
+      width: 290px;
+    }
+    .brand { padding: 14px 16px; }
+    .brand h1 {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent-glow);
+      transition: background 0.35s ease, box-shadow 0.35s ease;
+    }
+    .brand p { font-size: 11px; color: #94a3b8; margin-top: 4px; }
+    .search-box { display: flex; padding: 6px; gap: 6px; }
+    .search-box input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: #f8fafc;
+      font-size: 13px;
+      padding: 6px 10px;
+      outline: none;
+    }
+    .search-box input::placeholder { color: #64748b; }
+    .search-box button {
+      background: var(--accent-bg);
+      border: 1px solid var(--accent-border);
+      color: var(--accent-soft);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .search-box button#clearSearchBtn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #cbd5e1;
+      padding: 6px 9px;
+      line-height: 1;
+    }
+
+    .selection-card {
+      position: fixed;
+      left: 20px;
+      bottom: 92px;
+      width: 290px;
+      padding: 14px 16px;
+      z-index: 12;
+      display: none;
+    }
+    .selection-card.visible { display: block; }
+    .selection-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .selection-title { font-size: 15px; font-weight: 600; color: var(--accent-soft); }
+    .clear-btn {
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #cbd5e1;
+      border-radius: 7px;
+      padding: 3px 9px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .selection-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #cbd5e1;
+      padding: 4px 0;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .hud-top-right {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      padding: 14px 18px;
+      text-align: right;
+      z-index: 10;
+      min-width: 245px;
+    }
+    
+    .counter-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: #94a3b8;
+    }
+    .counter-value {
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--accent-soft);
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+      transition: color 0.35s ease;
+    }
+    .counter-sub { font-size: 11px; color: #64748b; margin-top: 4px; }
+
+    .lens-dock {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 6px;
+      padding: 6px;
+      width: min(612px, calc(100vw - 360px));
+      max-width: min(612px, calc(100vw - 360px));
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      scroll-behavior: smooth;
+      z-index: 10;
+    }
+    .lens-dock::-webkit-scrollbar {
+      display: none;
+    }
+    .lens-btn {
+      flex: 0 0 auto;
+      background: transparent;
+      border: 1px solid transparent;
+      color: #94a3b8;
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      white-space: nowrap;
+    }
+    .lens-btn:hover { color: #f8fafc; background: rgba(255, 255, 255, 0.06); }
+    .lens-btn.active {
+      color: var(--accent-soft);
+      background: var(--accent-bg);
+      border-color: var(--accent-border);
+    }
+
+    .source-badge {
+      position: fixed;
+      bottom: 24px;
+      right: 20px;
+      font-size: 10px;
+      color: #64748b;
+      z-index: 10;
+    }
+    .ranking-card {
+      position: fixed;
+      top: 138px;
+      right: 20px;
+      width: 245px;
+      padding: 12px 14px;
+      z-index: 10;
+    }
+    .space-meta {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 11px;
+      color: #cbd5e1;
+      display: none;
+      line-height: 1.45;
+    }
+    .space-meta.visible { display: block; }
+    .ranking-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: #94a3b8;
+      margin-bottom: 8px;
+    }
+    .rank-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.2s ease;
+    }
+    .rank-row:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .rank-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      gap: 8px;
+    }
+    .rank-name {
+      color: #e2e8f0;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rank-val {
+      color: var(--accent-soft);
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .rank-bar-bg {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .rank-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent-glow);
+      transition: width 0.45s ease, background 0.35s ease;
+    }
+    .brand-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .orbit-btn {
+      background: var(--accent-bg);
+      border: 1px solid var(--accent-border);
+      color: var(--accent-soft);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.2s ease;
+    }
+    .orbit-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+    .orbit-btn.paused {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.18);
+      color: #94a3b8;
+    }
+  </style>
+</head>
+<body>
+  <div id="globeViz"></div>
+
+  <div class="hud-top-left">
+    <div class="brand glass">
+      <div class="brand-top">
+        <h1><span class="dot"></span> EarthLens</h1>
+        <button class="orbit-btn" id="orbitToggleBtn" type="button">Orbit: On</button>
+      </div>
+      <p id="lensSubtitle">Global Observatory • Births Every Second</p>
+    </div>
+    <div class="search-box glass">
+      <input id="countrySearch" list="countriesList" placeholder="Fly to country (e.g. Japan, Brazil)..." autocomplete="off" />
+      <button id="clearSearchBtn" type="button" title="Clear search">×</button>
+      <datalist id="countriesList"></datalist>
+      <button id="flyBtn" type="button">Fly</button>
+    </div>
+  </div>
+
+  <div class="selection-card glass" id="selectionCard">
+    <div class="selection-top">
+      <div class="selection-title" id="selectedName">Country</div>
+      <button class="clear-btn" id="clearSelectionBtn">Clear</button>
+    </div>
+    <div class="selection-row"><span>Annual Births</span><strong id="selBirths">—</strong></div>
+    <div class="selection-row"><span>Water Withdrawal</span><strong id="selWater">—</strong></div>
+    <div class="selection-row"><span>Smoking Rate</span><strong id="selSmoking">—</strong></div>
+    <div class="selection-row"><span>Homicide / 100k</span><strong id="selCrime">—</strong></div>
+    <div class="selection-row"><span>Prison / 100k</span><strong id="selPrison">—</strong></div>
+    <div class="selection-row"><span>Renewable Share</span><strong id="selRenewable">—</strong></div>
+    <div class="selection-row"><span>Life Expectancy</span><strong id="selLife">—</strong></div>
+  </div>
+
+  <div class="hud-top-right glass">
+    <div class="counter-label" id="counterLabel">Births Since You Opened</div>
+    <div class="counter-value" id="sessionCounter">0</div>
+    <div class="counter-sub" id="lastEvent">Waiting for next pulse...</div>
+  </div>
+
+  <div class="ranking-card glass" id="rankingCard">
+    <div class="ranking-header">
+      <span>Top 5 Ranking</span>
+      <span id="rankMetricTag">Births/yr</span>
+    </div>
+    <div id="rankingList"></div>
+    <div class="space-meta" id="spaceMeta"></div>
+  </div>
+
+  <div class="lens-dock glass">
+    <button class="lens-btn active" data-lens="births">Births / sec</button>
+    <button class="lens-btn" data-lens="water">Water Usage</button>
+    <button class="lens-btn" data-lens="smoking">Smoking Rates</button>
+    <button class="lens-btn" data-lens="crime">Crime Rates</button>
+    <button class="lens-btn" data-lens="incarceration">Incarceration</button>
+    <button class="lens-btn" data-lens="space">ISS &amp; Kp</button>
+    <button class="lens-btn" data-lens="renewable">Renewables</button>
+    <button class="lens-btn" data-lens="life">Life Expectancy</button>
+    <button class="lens-btn" data-lens="quakes">Earthquakes</button>
+  </div>
+
+  <div class="source-badge" id="sourceBadge">Modeled baseline • WHO / UN / World Bank</div>
+
+  <script>
+    // Enrich existing GLOBAL_DATA entries with modeled baselines:
+    // smokingRatePct (adult %), homicideRatePer100k, incarcerationPer100k
+   const BASE_COUNTRIES = [
+      { country: "India", lat: 20.59, lng: 78.96, annualBirths: 23000000, annualWaterBm3: 647.5, smokingRatePct: 9.4, homicideRatePer100k: 2.9, incarcerationPer100k: 41, renewableSharePct: 22.0, lifeExpectancyYrs: 72.0 },
+      { country: "China", lat: 35.86, lng: 104.19, annualBirths: 9020000, annualWaterBm3: 591.8, smokingRatePct: 24.7, homicideRatePer100k: 0.5, incarcerationPer100k: 119, renewableSharePct: 31.0, lifeExpectancyYrs: 78.6 },
+      { country: "Nigeria", lat: 9.08, lng: 8.67, annualBirths: 7600000, annualWaterBm3: 12.5, smokingRatePct: 3.7, homicideRatePer100k: 22.0, incarcerationPer100k: 36, renewableSharePct: 24.0, lifeExpectancyYrs: 54.5 },
+      { country: "Pakistan", lat: 30.37, lng: 69.34, annualBirths: 6720000, annualWaterBm3: 199.9, smokingRatePct: 19.7, homicideRatePer100k: 3.8, incarcerationPer100k: 38, renewableSharePct: 35.0, lifeExpectancyYrs: 67.6 },
+      { country: "Indonesia", lat: -0.78, lng: 113.92, annualBirths: 4520000, annualWaterBm3: 222.6, smokingRatePct: 37.6, homicideRatePer100k: 0.4, incarcerationPer100k: 98, renewableSharePct: 20.5, lifeExpectancyYrs: 71.1 },
+      { country: "United States", lat: 37.09, lng: -95.71, annualBirths: 3600000, annualWaterBm3: 444.3, smokingRatePct: 17.5, homicideRatePer100k: 6.4, incarcerationPer100k: 531, renewableSharePct: 22.5, lifeExpectancyYrs: 77.5 },
+      { country: "Brazil", lat: -14.23, lng: -51.92, annualBirths: 2620000, annualWaterBm3: 67.2, smokingRatePct: 12.8, homicideRatePer100k: 21.3, incarcerationPer100k: 394, renewableSharePct: 89.0, lifeExpectancyYrs: 75.9 },
+      { country: "Bangladesh", lat: 23.68, lng: 90.35, annualBirths: 2950000, annualWaterBm3: 35.9, smokingRatePct: 25.0, homicideRatePer100k: 2.3, incarcerationPer100k: 51, renewableSharePct: 3.5, lifeExpectancyYrs: 74.7 },
+      { country: "Ethiopia", lat: 9.14, lng: 40.48, annualBirths: 3920000, annualWaterBm3: 10.6, smokingRatePct: 4.4, homicideRatePer100k: 7.6, incarcerationPer100k: 98, renewableSharePct: 96.0, lifeExpectancyYrs: 67.3 },
+      { country: "Egypt", lat: 26.82, lng: 30.80, annualBirths: 2120000, annualWaterBm3: 77.5, smokingRatePct: 24.3, homicideRatePer100k: 1.4, incarcerationPer100k: 106, renewableSharePct: 11.5, lifeExpectancyYrs: 71.6 },
+      { country: "Philippines", lat: 12.87, lng: 121.77, annualBirths: 2140000, annualWaterBm3: 92.6, smokingRatePct: 22.9, homicideRatePer100k: 6.5, incarcerationPer100k: 189, renewableSharePct: 23.0, lifeExpectancyYrs: 71.9 },
+      { country: "Mexico", lat: 23.63, lng: -102.55, annualBirths: 1920000, annualWaterBm3: 89.5, smokingRatePct: 14.3, homicideRatePer100k: 26.1, incarcerationPer100k: 179, renewableSharePct: 27.0, lifeExpectancyYrs: 75.1 },
+      { country: "Russia", lat: 61.52, lng: 105.31, annualBirths: 1260000, annualWaterBm3: 64.9, smokingRatePct: 27.5, homicideRatePer100k: 6.8, incarcerationPer100k: 300, renewableSharePct: 19.0, lifeExpectancyYrs: 73.2 },
+      { country: "Japan", lat: 36.20, lng: 138.25, annualBirths: 730000, annualWaterBm3: 78.4, smokingRatePct: 16.5, homicideRatePer100k: 0.2, incarcerationPer100k: 37, renewableSharePct: 23.0, lifeExpectancyYrs: 84.8 },
+      { country: "United Kingdom", lat: 55.37, lng: -3.43, annualBirths: 670000, annualWaterBm3: 8.4, smokingRatePct: 14.8, homicideRatePer100k: 1.1, incarcerationPer100k: 129, renewableSharePct: 45.0, lifeExpectancyYrs: 81.3 },
+      { country: "France", lat: 46.22, lng: 2.21, annualBirths: 678000, annualWaterBm3: 26.9, smokingRatePct: 31.4, homicideRatePer100k: 1.2, incarcerationPer100k: 107, renewableSharePct: 27.0, lifeExpectancyYrs: 82.9 },
+      { country: "Germany", lat: 51.16, lng: 10.45, annualBirths: 693000, annualWaterBm3: 24.4, smokingRatePct: 22.3, homicideRatePer100k: 0.8, incarcerationPer100k: 69, renewableSharePct: 52.0, lifeExpectancyYrs: 81.2 },
+      { country: "South Africa", lat: -30.55, lng: 22.93, annualBirths: 1180000, annualWaterBm3: 20.4, smokingRatePct: 29.4, homicideRatePer100k: 41.9, incarcerationPer100k: 248, renewableSharePct: 11.0, lifeExpectancyYrs: 66.1 },
+      { country: "Australia", lat: -25.27, lng: 133.77, annualBirths: 295000, annualWaterBm3: 16.5, smokingRatePct: 12.1, homicideRatePer100k: 0.8, incarcerationPer100k: 160, renewableSharePct: 35.0, lifeExpectancyYrs: 83.9 },
+      { country: "Canada", lat: 56.13, lng: -106.34, annualBirths: 355000, annualWaterBm3: 36.3, smokingRatePct: 11.4, homicideRatePer100k: 2.2, incarcerationPer100k: 104, renewableSharePct: 67.5, lifeExpectancyYrs: 82.6 },
+      { country: "Turkey", lat: 38.96, lng: 35.24, annualBirths: 958000, annualWaterBm3: 58.9, smokingRatePct: 30.7, homicideRatePer100k: 2.6, incarcerationPer100k: 407, renewableSharePct: 42.0, lifeExpectancyYrs: 77.2 },
+      { country: "Vietnam", lat: 14.05, lng: 108.27, annualBirths: 1380000, annualWaterBm3: 82.0, smokingRatePct: 22.5, homicideRatePer100k: 1.5, incarcerationPer100k: 122, renewableSharePct: 44.0, lifeExpectancyYrs: 74.6 },
+      { country: "Thailand", lat: 15.87, lng: 100.99, annualBirths: 505000, annualWaterBm3: 57.3, smokingRatePct: 21.7, homicideRatePer100k: 5.4, incarcerationPer100k: 380, renewableSharePct: 18.0, lifeExpectancyYrs: 76.4 },
+      { country: "Colombia", lat: 4.57, lng: -74.29, annualBirths: 690000, annualWaterBm3: 38.7, smokingRatePct: 8.2, homicideRatePer100k: 25.4, incarcerationPer100k: 193, renewableSharePct: 74.0, lifeExpectancyYrs: 77.7 },
+      { country: "Argentina", lat: -38.41, lng: -63.61, annualBirths: 620000, annualWaterBm3: 37.7, smokingRatePct: 21.8, homicideRatePer100k: 4.6, incarcerationPer100k: 245, renewableSharePct: 34.0, lifeExpectancyYrs: 77.4 },
+      { country: "El Salvador", lat: 13.79, lng: -88.89, annualBirths: 92000, annualWaterBm3: 2.3, smokingRatePct: 9.1, homicideRatePer100k: 2.4, incarcerationPer100k: 1086, renewableSharePct: 71.0, lifeExpectancyYrs: 72.1 }
+    ];
+
+    const GLOBAL_DATA = BASE_COUNTRIES.map(d => ({
+      ...d,
+      smokingRatePct: d.smokingRatePct ?? 18,
+      homicideRatePer100k: d.homicideRatePer100k ?? 4.0,
+      incarcerationPer100k: d.incarcerationPer100k ?? 140,
+      renewableSharePct: d.renewableSharePct ?? 28.0,
+      lifeExpectancyYrs: d.lifeExpectancyYrs ?? 73.0
+    }));
+
+    // Add right after GLOBAL_DATA so any country not in BASE_COUNTRIES still gets
+    // a clean, labeled estimate instead of "No baseline" until you add exact rows.
+    const COUNTRY_ALIASES = {
+      "United States of America": "United States",
+      "Dem. Rep. Congo": "Democratic Republic of the Congo",
+      "Congo": "Congo (Congo-Brazzaville)",
+      "Korea, Rep.": "South Korea",
+      "Iran (Islamic Republic of)": "Iran",
+      "Viet Nam": "Vietnam",
+      "Türkiye": "Turkey"
+    };
+
+    // Rough regional baselines used only when a country isn't in BASE_COUNTRIES.
+   const REGION_DEFAULTS = {
+      ssa:     { annualBirths: 1100000, annualWaterBm3: 8.5,  smokingRatePct: 10.5, homicideRatePer100k: 12.0, incarcerationPer100k: 110, renewableSharePct: 42.0, lifeExpectancyYrs: 61.5 },
+      mena:    { annualBirths: 650000,  annualWaterBm3: 18.0, smokingRatePct: 24.0, homicideRatePer100k: 3.2,  incarcerationPer100k: 125, renewableSharePct: 12.0, lifeExpectancyYrs: 74.5 },
+      asia:    { annualBirths: 900000,  annualWaterBm3: 45.0, smokingRatePct: 23.0, homicideRatePer100k: 2.0,  incarcerationPer100k: 120, renewableSharePct: 26.0, lifeExpectancyYrs: 74.0 },
+      europe:  { annualBirths: 220000,  annualWaterBm3: 12.0, smokingRatePct: 24.5, homicideRatePer100k: 1.4,  incarcerationPer100k: 115, renewableSharePct: 44.0, lifeExpectancyYrs: 80.5 },
+      americas:{ annualBirths: 340000,  annualWaterBm3: 22.0, smokingRatePct: 15.0, homicideRatePer100k: 14.0, incarcerationPer100k: 230, renewableSharePct: 52.0, lifeExpectancyYrs: 76.0 },
+      oceania: { annualBirths: 80000,   annualWaterBm3: 4.0,  smokingRatePct: 14.0, homicideRatePer100k: 1.5,  incarcerationPer100k: 155, renewableSharePct: 34.0, lifeExpectancyYrs: 78.5 }
+    };
+    const COUNTRY_REGION_MAP = {
+      // Africa — Sub-Saharan (ssa)
+      "Mauritania": "ssa",
+      "Kenya": "ssa",
+      "Tanzania": "ssa",
+      "Ghana": "ssa",
+      "Uganda": "ssa",
+      "Madagascar": "ssa",
+      "Cameroon": "ssa",
+      "Côte d'Ivoire": "ssa",
+      "Niger": "ssa",
+      "Burkina Faso": "ssa",
+      "Mali": "ssa",
+      "Malawi": "ssa",
+      "Zambia": "ssa",
+      "Senegal": "ssa",
+      "Chad": "ssa",
+      "Somalia": "ssa",
+      "Guinea": "ssa",
+      "Rwanda": "ssa",
+      "Benin": "ssa",
+      "Burundi": "ssa",
+      "South Sudan": "ssa",
+      "Togo": "ssa",
+      "Sierra Leone": "ssa",
+      "Liberia": "ssa",
+      "Central African Rep.": "ssa",
+      "Eritrea": "ssa",
+      "Namibia": "ssa",
+      "Botswana": "ssa",
+      "Gabon": "ssa",
+      "Lesotho": "ssa",
+      "Guinea-Bissau": "ssa",
+      "Equatorial Guinea": "ssa",
+      "Eswatini": "ssa",
+      "Djibouti": "ssa",
+      "Democratic Republic of the Congo": "ssa",
+      "Congo (Congo-Brazzaville)": "ssa",
+      "Mozambique": "ssa",
+      "Angola": "ssa",
+      "Zimbabwe": "ssa",
+
+      // Africa & Middle East — MENA (mena)
+      "Algeria": "mena",
+      "Morocco": "mena",
+      "Tunisia": "mena",
+      "Libya": "mena",
+      "Sudan": "mena",
+      "Saudi Arabia": "mena",
+      "Iraq": "mena",
+      "Yemen": "mena",
+      "Syria": "mena",
+      "Jordan": "mena",
+      "United Arab Emirates": "mena",
+      "Israel": "mena",
+      "Palestine": "mena",
+      "Lebanon": "mena",
+      "Oman": "mena",
+      "Kuwait": "mena",
+      "Qatar": "mena",
+      "Bahrain": "mena",
+      "Cyprus": "mena",
+
+      // Europe (europe)
+      "Spain": "europe",
+      "Italy": "europe",
+      "Poland": "europe",
+      "Ukraine": "europe",
+      "Romania": "europe",
+      "Netherlands": "europe",
+      "Belgium": "europe",
+      "Czechia": "europe",
+      "Greece": "europe",
+      "Portugal": "europe",
+      "Sweden": "europe",
+      "Hungary": "europe",
+      "Belarus": "europe",
+      "Austria": "europe",
+      "Switzerland": "europe",
+      "Bulgaria": "europe",
+      "Denmark": "europe",
+      "Finland": "europe",
+      "Slovakia": "europe",
+      "Norway": "europe",
+      "Ireland": "europe",
+      "Croatia": "europe",
+      "Moldova": "europe",
+      "Bosnia and Herz.": "europe",
+      "Albania": "europe",
+      "Lithuania": "europe",
+      "North Macedonia": "europe",
+      "Slovenia": "europe",
+      "Latvia": "europe",
+      "Estonia": "europe",
+      "Montenegro": "europe",
+      "Luxembourg": "europe",
+      "Malta": "europe",
+      "Iceland": "europe",
+      "Serbia": "europe",
+      "Kosovo": "europe",
+
+      // Americas (americas)
+      "Peru": "americas",
+      "Chile": "americas",
+      "Venezuela": "americas",
+      "Guatemala": "americas",
+      "Ecuador": "americas",
+      "Bolivia": "americas",
+      "Cuba": "americas",
+      "Haiti": "americas",
+      "Dominican Rep.": "americas",
+      "Honduras": "americas",
+      "Paraguay": "americas",
+      "Nicaragua": "americas",
+      "Costa Rica": "americas",
+      "Panama": "americas",
+      "Uruguay": "americas",
+      "Jamaica": "americas",
+      "Trinidad and Tobago": "americas",
+      "Guyana": "americas",
+      "Suriname": "americas",
+      "Belize": "americas",
+      "Bahamas": "americas",
+      "Puerto Rico": "americas",
+      "Greenland": "americas",
+
+      // Asia (asia)
+      "South Korea": "asia",
+      "Iran": "asia",
+      "Malaysia": "asia",
+      "Afghanistan": "asia",
+      "Nepal": "asia",
+      "Sri Lanka": "asia",
+      "Kazakhstan": "asia",
+      "Cambodia": "asia",
+      "Myanmar": "asia",
+      "Uzbekistan": "asia",
+      "North Korea": "asia",
+      "Taiwan": "asia",
+      "Laos": "asia",
+      "Kyrgyzstan": "asia",
+      "Tajikistan": "asia",
+      "Turkmenistan": "asia",
+      "Mongolia": "asia",
+      "Georgia": "asia",
+      "Armenia": "asia",
+      "Azerbaijan": "asia",
+      "Bhutan": "asia",
+      "Timor-Leste": "asia",
+      "Brunei": "asia",
+
+      // Oceania (oceania)
+      "New Zealand": "oceania",
+      "Papua New Guinea": "oceania",
+      "Fiji": "oceania",
+      "Solomon Is.": "oceania",
+      "Vanuatu": "oceania",
+      "New Caledonia": "oceania"
+    };
+
+    function estimateCountryFromRegion(name) {
+      const regionKey = COUNTRY_REGION_MAP[name] || "asia";
+      const base = REGION_DEFAULTS[regionKey] || REGION_DEFAULTS.asia;
+      // Deterministic tiny jitter from the name so repeat clicks stay consistent
+      let hash = 0;
+      for (let i = 0; i < name.length; i++) {
+        hash = (hash * 31 + name.charCodeAt(i)) % 1000;
+      }
+      const factor = 0.65 + (hash / 1000) * 0.7; // 0.65x – 1.35x
+
+      return {
+        country: name,
+        annualBirths: Math.round(base.annualBirths * factor),
+        annualWaterBm3: Number((base.annualWaterBm3 * factor).toFixed(1)),
+        smokingRatePct: Number(Math.min(45, Math.max(2, base.smokingRatePct * (0.85 + (hash % 30) / 100))).toFixed(1)),
+        homicideRatePer100k: Number(Math.max(0.2, base.homicideRatePer100k * factor).toFixed(1)),
+        incarcerationPer100k: Math.round(base.incarcerationPer100k * factor),
+        renewableSharePct: Number(Math.min(98, Math.max(2, base.renewableSharePct * (0.8 + (hash % 40) / 100))).toFixed(1)),
+        lifeExpectancyYrs: Number(Math.min(88, Math.max(50, base.lifeExpectancyYrs * (0.94 + (hash % 12) / 100))).toFixed(1)),
+        isFallback: true
+      };
+    }
+
+   function getCountryEntry(rawName, { allowEstimate = true } = {}) {
+      const name = (COUNTRY_ALIASES[rawName] || rawName || "").trim();
+      if (!name) return { entry: null, estimated: false, name: "" };
+
+      const exact = GLOBAL_DATA.find(d => d.country.toLowerCase() === name.toLowerCase());
+      if (exact) return { entry: exact, estimated: false, name: exact.country };
+
+      const isKnownTopo = AVAILABLE_COUNTRIES.some(c => c.toLowerCase() === name.toLowerCase());
+      if (!allowEstimate && !isKnownTopo) {
+        return { entry: null, estimated: false, name };
+      }
+
+      return { entry: estimateCountryFromRegion(name), estimated: true, name };
+    }
+
+    const SECONDS_PER_YEAR = 365.25 * 24 * 3600;
+    const totalAnnualBirths = GLOBAL_DATA.reduce((s, d) => s + d.annualBirths, 0);
+    const totalAnnualWaterBm3 = GLOBAL_DATA.reduce((s, d) => s + d.annualWaterBm3, 0);
+    const totalSmokingWeight = GLOBAL_DATA.reduce((s, d) => s + d.smokingRatePct, 0);
+    const totalCrimeWeight = GLOBAL_DATA.reduce((s, d) => s + d.homicideRatePer100k, 0);
+    const totalPrisonWeight = GLOBAL_DATA.reduce((s, d) => s + d.incarcerationPer100k, 0);
+    const totalRenewableWeight = GLOBAL_DATA.reduce((s, d) => s + d.renewableSharePct, 0);
+    const totalLifeWeight = GLOBAL_DATA.reduce((s, d) => s + d.lifeExpectancyYrs, 0);
+
+    const totalBirthsPerSec = totalAnnualBirths / SECONDS_PER_YEAR;
+    const waterM3PerSec = (totalAnnualWaterBm3 * 1e9) / SECONDS_PER_YEAR;
+
+    const datalist = document.getElementById("countriesList");
+    GLOBAL_DATA.forEach(d => {
+      const opt = document.createElement("option");
+      opt.value = d.country;
+      datalist.appendChild(opt);
+    });
+
+    const LENSES = {
+      births: {
+        subtitle: "Global Observatory • Births Every Second",
+        counterLabel: "Births Since You Opened",
+        sourceBadge: "Modeled real-time rate • UN baseline",
+        accent: "#ffb36b", accentSoft: "#ffd1a6",
+        accentBg: "rgba(255, 179, 107, 0.16)", accentBorder: "rgba(255, 179, 107, 0.45)", accentGlow: "rgba(255, 179, 107, 0.75)",
+        atmosphere: "#ffb36b",
+        pointColor: () => "rgba(255, 209, 166, 0.88)",
+        pointAltitude: d => Math.min(0.16, (d.annualBirths / 23000000) * 0.14 + 0.012),
+        pointRadius: d => Math.max(0.11, Math.sqrt(d.annualBirths / 23000000) * 0.24),
+        ringColor: () => t => `rgba(255, 168, 92, ${(1 - t) * 0.9})`,
+        ringMaxR: () => 3.8 + Math.random() * 3.5,
+        ringSpeed: () => 2.4 + Math.random() * 1.4,
+        intervalMs: Math.round(1000 / Math.max(0.5, totalBirthsPerSec)),
+        pointLabel: d => `<div style="background:rgba(10,16,28,0.92);padding:8px 12px;border-radius:8px;border:1px solid rgba(255,179,107,0.45);font-size:12px;"><strong style="color:#ffd1a6;">${d.country}</strong><br/>~${(d.annualBirths / 1e6).toFixed(2)}M births / yr</div>`
+      },
+      water: {
+        subtitle: "Global Observatory • Freshwater Withdrawal",
+        counterLabel: "Water Used Since You Opened (m³)",
+        sourceBadge: "Modeled withdrawal rate • FAO / World Bank",
+        accent: "#22d3ee", accentSoft: "#a5f3fc",
+        accentBg: "rgba(34, 211, 238, 0.16)", accentBorder: "rgba(34, 211, 238, 0.45)", accentGlow: "rgba(34, 211, 238, 0.8)",
+        atmosphere: "#06b6d4",
+        pointColor: () => "rgba(56, 189, 248, 0.72)",
+        pointAltitude: d => Math.min(0.16, (d.annualWaterBm3 / 647.5) * 0.14 + 0.012),
+        pointRadius: d => Math.max(0.18, Math.sqrt(d.annualWaterBm3 / 647.5) * 0.52),
+        ringColor: () => t => `rgba(34, 211, 238, ${(1 - t) * 0.85})`,
+        ringMaxR: () => 6.0 + Math.random() * 5.0,
+        ringSpeed: () => 1.8 + Math.random() * 0.9,
+        intervalMs: 650,
+        pointLabel: d => `<div style="background:rgba(6,18,32,0.92);padding:8px 12px;border-radius:8px;border:1px solid rgba(34,211,238,0.45);font-size:12px;"><strong style="color:#67e8f9;">${d.country}</strong><br/>${d.annualWaterBm3.toFixed(1)}B m³ / yr</div>`
+      },
+      smoking: {
+        subtitle: "Global Observatory • Adult Smoking Prevalence",
+        counterLabel: "Smoking Haze Pulses Logged",
+        sourceBadge: "Modeled prevalence • WHO baseline",
+        accent: "#f59e0b", accentSoft: "#fde68a",
+        accentBg: "rgba(245, 158, 11, 0.16)", accentBorder: "rgba(245, 158, 11, 0.45)", accentGlow: "rgba(245, 158, 11, 0.75)",
+        atmosphere: "#b45309",
+        pointColor: () => "rgba(217, 119, 6, 0.78)",
+        pointAltitude: d => Math.min(0.15, (d.smokingRatePct / 38) * 0.13 + 0.012),
+        pointRadius: d => Math.max(0.16, (d.smokingRatePct / 38) * 0.55),
+        ringColor: () => t => `rgba(180, 120, 60, ${(1 - t) * 0.65})`,
+        ringMaxR: () => 7.5 + Math.random() * 4.5,
+        ringSpeed: () => 1.1 + Math.random() * 0.6,
+        intervalMs: 900,
+        pointLabel: d => `<div style="background:rgba(24,18,14,0.92);padding:8px 12px;border-radius:8px;border:1px solid rgba(245,158,11,0.45);font-size:12px;"><strong style="color:#fde68a;">${d.country}</strong><br/>${d.smokingRatePct.toFixed(1)}% adult smokers</div>`
+      },
+      crime: {
+        subtitle: "Global Observatory • Intentional Homicide Index",
+        counterLabel: "Radar Telemetry Sweeps",
+        sourceBadge: "Modeled rate per 100k • UNODC baseline",
+        accent: "#f43f5e", accentSoft: "#fda4af",
+        accentBg: "rgba(244, 63, 94, 0.16)", accentBorder: "rgba(244, 63, 94, 0.48)", accentGlow: "rgba(244, 63, 94, 0.8)",
+        atmosphere: "#e11d48",
+        pointColor: () => "rgba(251, 113, 133, 0.85)",
+        pointAltitude: d => Math.min(0.16, (d.homicideRatePer100k / 42) * 0.14 + 0.012),
+        pointRadius: d => Math.max(0.14, (d.homicideRatePer100k / 42) * 0.42),
+        ringColor: () => t => `rgba(244, 63, 94, ${(1 - t) * 0.95})`,
+        ringMaxR: () => 3.2 + Math.random() * 2.2,
+        ringSpeed: () => 3.6 + Math.random() * 1.4,
+        intervalMs: 520,
+        pointLabel: d => `<div style="background:rgba(28,10,16,0.92);padding:8px 12px;border-radius:8px;border:1px solid rgba(244,63,94,0.48);font-size:12px;"><strong style="color:#fda4af;">${d.country}</strong><br/>${d.homicideRatePer100k.toFixed(1)} per 100k</div>`
+      },
+      incarceration: {
+        subtitle: "Global Observatory • Incarceration Density",
+        counterLabel: "Monolith Scans Completed",
+        sourceBadge: "Modeled rate per 100k • World Prison Brief baseline",
+        accent: "#a78bfa", accentSoft: "#ddd6fe",
+        accentBg: "rgba(167, 139, 250, 0.18)", accentBorder: "rgba(167, 139, 250, 0.5)", accentGlow: "rgba(167, 139, 250, 0.8)",
+        atmosphere: "#7c3aed",
+        pointColor: () => "rgba(196, 181, 253, 0.88)",
+        pointAltitude: d => Math.min(0.24, (d.incarcerationPer100k / 1086) * 0.22 + 0.015),
+        pointRadius: d => Math.max(0.22, (d.incarcerationPer100k / 1086) * 0.58),
+        ringColor: () => t => `rgba(167, 139, 250, ${(1 - t) * 0.78})`,
+        ringMaxR: () => 4.2 + Math.random() * 2.8,
+        ringSpeed: () => 1.5 + Math.random() * 0.7,
+        intervalMs: 1100,
+        pointLabel: d => `<div style="background:rgba(18,12,32,0.92);padding:8px 12px;border-radius:8px;border:1px solid rgba(167,139,250,0.5);font-size:12px;"><strong style="color:#ddd6fe;">${d.country}</strong><br/>${d.incarcerationPer100k} per 100k</div>`
+      },
+      space: {
+        subtitle: "Global Observatory • Live ISS & Geomagnetic Kp",
+        counterLabel: "Current Planetary Kp Index",
+        sourceBadge: "Live telemetry • wheretheiss.at & NOAA SWPC",
+        accent: "#34d399", accentSoft: "#a7f3d0",
+        accentBg: "rgba(52, 211, 153, 0.16)", accentBorder: "rgba(52, 211, 153, 0.48)", accentGlow: "rgba(52, 211, 153, 0.8)",
+        atmosphere: "#10b981",
+        pointColor: () => "rgba(167, 243, 208, 0.75)",
+        pointAltitude: () => 0.02,
+        pointRadius: () => 0.14,
+        ringColor: () => t => `rgba(52, 211, 153, ${(1 - t) * 0.9})`,
+        ringMaxR: () => 4.5 + latestKp * 1.4,
+        ringSpeed: () => 2.2,
+        intervalMs: 5000,
+        pointLabel: d => `<div style="background:rgba(6,24,18,0.92);padding:8px 12px;border-radius:8px;border:1px solid rgba(52,211,153,0.48);font-size:12px;"><strong style="color:#a7f3d0;">${d.country}</strong><br/>Baseline node</div>`
+      },
+      renewable: {
+        subtitle: "Global Observatory • Renewable Electricity Share",
+        counterLabel: "Clean Grid Pulses Logged",
+        sourceBadge: "Modeled share • IRENA / Ember baseline",
+        accent: "#4ade80", accentSoft: "#bbf7d0",
+        accentBg: "rgba(74, 222, 128, 0.16)", accentBorder: "rgba(74, 222, 128, 0.48)", accentGlow: "rgba(74, 222, 128, 0.8)",
+        atmosphere: "#22c55e",
+        pointColor: () => "rgba(134, 239, 172, 0.86)",
+        pointAltitude: d => Math.min(0.18, (d.renewableSharePct / 100) * 0.15 + 0.012),
+        pointRadius: d => Math.max(0.15, (d.renewableSharePct / 100) * 0.52),
+        ringColor: () => t => `rgba(74, 222, 128, ${(1 - t) * 0.85})`,
+        ringMaxR: () => 4.5 + Math.random() * 4.0,
+        ringSpeed: () => 2.0 + Math.random() * 1.0,
+        intervalMs: 780,
+        pointLabel: d => `<div style="background:rgba(8,24,16,0.92);padding:8px 12px;border-radius:8px;border:1px solid rgba(74,222,128,0.48);font-size:12px;"><strong style="color:#bbf7d0;">${d.country}</strong><br/>${d.renewableSharePct.toFixed(1)}% renewable</div>`
+      },
+      life: {
+        subtitle: "Global Observatory • Life Expectancy at Birth",
+        counterLabel: "Longevity Pulses Logged",
+        sourceBadge: "Modeled baseline • WHO / UN WPP",
+        accent: "#2dd4bf", accentSoft: "#99f6e4",
+        accentBg: "rgba(45, 212, 191, 0.16)", accentBorder: "rgba(45, 212, 191, 0.48)", accentGlow: "rgba(45, 212, 191, 0.8)",
+        atmosphere: "#14b8a6",
+        pointColor: () => "rgba(153, 246, 228, 0.88)",
+        pointAltitude: d => Math.min(0.18, ((d.lifeExpectancyYrs - 50) / 38) * 0.15 + 0.014),
+        pointRadius: d => Math.max(0.16, ((d.lifeExpectancyYrs - 50) / 38) * 0.48),
+        ringColor: () => t => `rgba(45, 212, 191, ${(1 - t) * 0.85})`,
+        ringMaxR: () => 4.2 + Math.random() * 3.5,
+        ringSpeed: () => 1.7 + Math.random() * 0.8,
+        intervalMs: 850,
+        pointLabel: d => `<div style="background:rgba(6,24,24,0.92);padding:8px 12px;border-radius:8px;border:1px solid rgba(45,212,191,0.48);font-size:12px;"><strong style="color:#99f6e4;">${d.country}</strong><br/>${d.lifeExpectancyYrs.toFixed(1)} yrs at birth</div>`
+      },
+      quakes: {
+        subtitle: "Global Observatory • Live USGS Seismic Feed",
+        counterLabel: "Quakes (Past 24h)",
+        sourceBadge: "Live telemetry • USGS GeoJSON (all_day)",
+        accent: "#fb7185", accentSoft: "#fecdd3",
+        accentBg: "rgba(251, 113, 133, 0.16)", accentBorder: "rgba(251, 113, 133, 0.48)", accentGlow: "rgba(251, 113, 133, 0.8)",
+        atmosphere: "#f43f5e",
+        pointColor: () => "rgba(254, 205, 211, 0.85)",
+        pointAltitude: () => 0.02,
+        pointRadius: () => 0.14,
+        ringColor: () => t => `rgba(251, 113, 133, ${(1 - t) * 0.9})`,
+        ringMaxR: () => 5.0,
+        ringSpeed: () => 2.3,
+        intervalMs: 60000,
+        pointLabel: d => `<div style="background:rgba(28,10,16,0.92);padding:8px 12px;border-radius:8px;border:1px solid rgba(251,113,133,0.48);font-size:12px;"><strong style="color:#fecdd3;">${d.country}</strong><br/>Baseline node</div>`
+      }
+    };
+
+    let currentLens = "births";
+    let sessionBirths = 0;
+    let sessionWaterStart = Date.now();
+    let lensEvents = { smoking: 0, crime: 0, incarceration: 0, renewable: 0, life: 0 };
+    let pulseTimer = null;
+    const activeRings = [];
+
+    let hoveredCountry = null;
+    let selectedCountryName = null;
+
+    const sessionEl = document.getElementById("sessionCounter");
+    const lastEl = document.getElementById("lastEvent");
+    const subtitleEl = document.getElementById("lensSubtitle");
+    const counterLabelEl = document.getElementById("counterLabel");
+    const sourceBadgeEl = document.getElementById("sourceBadge");
+
+    const world = Globe()(document.getElementById("globeViz"))
+      .globeImageUrl("https://unpkg.com/three-globe/example/img/earth-night.jpg")
+      .bumpImageUrl("https://unpkg.com/three-globe/example/img/earth-topology.png")
+      .backgroundImageUrl("https://unpkg.com/three-globe/example/img/night-sky.png")
+      .atmosphereAltitude(0.19)
+      .pointsData(GLOBAL_DATA)
+      .pointLat("lat")
+      .pointLng("lng")
+      .pointsTransitionDuration(650)
+      .ringsData([])
+      .ringMaxRadius("maxR")
+      .ringPropagationSpeed("propagationSpeed")
+      .ringRepeatPeriod(0);
+
+    world.controls().autoRotate = true;
+    world.controls().autoRotateSpeed = 0.45;
+    world.pointOfView({ lat: 24, lng: 40, altitude: 2.2 });
+
+    const orbitToggleBtn = document.getElementById("orbitToggleBtn");
+
+    function setAutoRotate(enabled) {
+      world.controls().autoRotate = enabled;
+      orbitToggleBtn.textContent = enabled ? "Orbit: On" : "Hold";
+      orbitToggleBtn.classList.toggle("paused", !enabled);
+    }
+
+    orbitToggleBtn.addEventListener("click", () => {
+      setAutoRotate(!world.controls().autoRotate);
+    });
+
+    function normalizeName(name = "") {
+      const map = {
+        "United States of America": "United States",
+        "Dem. Rep. Congo": "Democratic Republic of the Congo",
+        "Congo": "Congo (Congo-Brazzaville)"
+      };
+      return map[name] || name;
+    }
+
+    function refreshPolygons() {
+      const cfg = LENSES[currentLens];
+      world
+        .polygonStrokeColor(feat => {
+          const name = normalizeName(feat.properties?.name);
+          if (name === selectedCountryName) return cfg.accentSoft;
+          if (hoveredCountry && feat === hoveredCountry) return cfg.accent;
+          return "rgba(255, 255, 255, 0.08)";
+        })
+        .polygonAltitude(feat => {
+          const name = normalizeName(feat.properties?.name);
+          if (name === selectedCountryName) return 0.022;
+          if (hoveredCountry && feat === hoveredCountry) return 0.012;
+          return 0.004;
+        })
+        .polygonCapColor(feat => {
+          const name = normalizeName(feat.properties?.name);
+          if (name === selectedCountryName) return cfg.accentBg;
+          return "rgba(15, 23, 42, 0.14)";
+        })
+        .polygonSideColor(() => "rgba(255, 255, 255, 0.03)");
+    }
+
+   function selectCountryByName(rawName, fly = true, options = {}) {
+      const { entry: match, estimated, name } = getCountryEntry(rawName, options);
+      if (!match) return false;
+
+      selectedCountryName = name;
+
+      document.getElementById("selectedName").textContent = estimated ? `${name} (Est.)` : name;
+      document.getElementById("selBirths").textContent = match ? `~${(match.annualBirths / 1e6).toFixed(2)}M / yr` : "Est. pending";
+      document.getElementById("selWater").textContent = match ? `${match.annualWaterBm3.toFixed(1)}B m³ / yr` : "Est. pending";
+      document.getElementById("selSmoking").textContent = match ? `${match.smokingRatePct.toFixed(1)}%` : "Est. pending";
+      document.getElementById("selCrime").textContent = match ? `${match.homicideRatePer100k.toFixed(1)}` : "Est. pending";
+      document.getElementById("selPrison").textContent = match ? `${match.incarcerationPer100k}` : "Est. pending";
+      document.getElementById("selRenewable").textContent = match ? `${match.renewableSharePct.toFixed(1)}%` : "Est. pending";
+      document.getElementById("selLife").textContent = match ? `${match.lifeExpectancyYrs.toFixed(1)} yrs` : "Est. pending";
+      document.getElementById("selectionCard").classList.add("visible");
+
+      const center = (match && match.lat != null && match.lng != null)
+        ? { lat: match.lat, lng: match.lng }
+        : COUNTRY_CENTROIDS[name.toLowerCase()];
+
+      refreshPolygons();
+      if (fly && center) {
+        setAutoRotate(false);
+        world.pointOfView({ lat: center.lat, lng: center.lng, altitude: 1.55 }, 1100);
+      }
+      return true;
+    }
+const COUNTRY_CENTROIDS = {};
+
+    function computeFeatureCentroid(feature) {
+      let sumLat = 0, sumLng = 0, count = 0;
+      const visitCoords = coords => {
+        if (!Array.isArray(coords)) return;
+        if (typeof coords[0] === "number" && typeof coords[1] === "number") {
+          sumLng += coords[0];
+          sumLat += coords[1];
+          count++;
+          return;
+        }
+        coords.forEach(visitCoords);
+      };
+      visitCoords(feature?.geometry?.coordinates);
+      return count ? { lat: sumLat / count, lng: sumLng / count } : null;
+    }
+    fetch("https://unpkg.com/world-atlas@2/countries-110m.json")
+      .then(r => r.json())
+      .then(topo => {
+        const countries = topojson.feature(topo, topo.objects.countries).features;
+        const countryNames = new Set(GLOBAL_DATA.map(d => d.country));
+
+        countries.forEach(feat => {
+          const rawName = feat.properties?.name;
+          if (!rawName) return;
+          const name = (COUNTRY_ALIASES[rawName] || normalizeName(rawName)).trim();
+          if (name) countryNames.add(name);
+
+          const center = computeFeatureCentroid(feat);
+          if (name && center) COUNTRY_CENTROIDS[name.toLowerCase()] = center;
+        });
+
+        const sortedCountries = [...countryNames].sort((a, b) => a.localeCompare(b));
+        AVAILABLE_COUNTRIES = sortedCountries;
+
+        datalist.innerHTML = "";
+        sortedCountries.forEach(name => {
+          const opt = document.createElement("option");
+          opt.value = name;
+          datalist.appendChild(opt);
+        });
+
+        world
+          .polygonsData(countries)
+          .polygonsTransitionDuration(250)
+          .onPolygonHover(feat => {
+            hoveredCountry = feat || null;
+            document.body.style.cursor = feat ? "pointer" : "grab";
+            refreshPolygons();
+          })
+          .onPolygonClick(feat => {
+            if (!feat) return;
+            selectCountryByName(feat.properties?.name || "Unknown", true);
+          });
+        refreshPolygons();
+      });
+    document.getElementById("clearSelectionBtn").addEventListener("click", () => {
+      selectedCountryName = null;
+      document.getElementById("selectionCard").classList.remove("visible");
+      refreshPolygons();
+      setAutoRotate(true);
+    });
+
+    function pickWeighted(key, total) {
+      let r = Math.random() * total;
+      for (const d of GLOBAL_DATA) {
+        r -= d[key];
+        if (r <= 0) return d;
+      }
+      return GLOBAL_DATA[0];
+    }
+
+    function applyThemeVars(cfg) {
+      const root = document.documentElement.style;
+      root.setProperty("--accent", cfg.accent);
+      root.setProperty("--accent-soft", cfg.accentSoft);
+      root.setProperty("--accent-bg", cfg.accentBg);
+      root.setProperty("--accent-border", cfg.accentBorder);
+      root.setProperty("--accent-glow", cfg.accentGlow);
+    }
+
+    function spawnPulseForLens(lensKey) {
+      const cfg = LENSES[lensKey];
+      if (lensKey === "births") {
+        const target = pickWeighted("annualBirths", totalAnnualBirths);
+        sessionBirths++;
+        sessionEl.textContent = sessionBirths.toLocaleString();
+        lastEl.textContent = `Latest pulse: ${target.country}`;
+        activeRings.push({ lat: target.lat, lng: target.lng, maxR: cfg.ringMaxR(), propagationSpeed: cfg.ringSpeed() });
+      } else if (lensKey === "water") {
+        const target = pickWeighted("annualWaterBm3", totalAnnualWaterBm3);
+        lastEl.textContent = `Major surge: ${target.country} (${target.annualWaterBm3.toFixed(0)}B m³/yr)`;
+        activeRings.push({ lat: target.lat, lng: target.lng, maxR: cfg.ringMaxR(), propagationSpeed: cfg.ringSpeed() });
+      } else if (lensKey === "smoking") {
+        const target = pickWeighted("smokingRatePct", totalSmokingWeight);
+        lensEvents.smoking++;
+        sessionEl.textContent = lensEvents.smoking.toLocaleString();
+        lastEl.textContent = `Haze drift: ${target.country} (${target.smokingRatePct.toFixed(1)}%)`;
+        activeRings.push({ lat: target.lat, lng: target.lng, maxR: cfg.ringMaxR(), propagationSpeed: cfg.ringSpeed() });
+      } else if (lensKey === "crime") {
+        const target = pickWeighted("homicideRatePer100k", totalCrimeWeight);
+        lensEvents.crime++;
+        sessionEl.textContent = lensEvents.crime.toLocaleString();
+        lastEl.textContent = `Radar ping: ${target.country} (${target.homicideRatePer100k}/100k)`;
+        activeRings.push({ lat: target.lat, lng: target.lng, maxR: cfg.ringMaxR(), propagationSpeed: cfg.ringSpeed() });
+      } else if (lensKey === "incarceration") {
+        const target = pickWeighted("incarcerationPer100k", totalPrisonWeight);
+        lensEvents.incarceration++;
+        sessionEl.textContent = lensEvents.incarceration.toLocaleString();
+        lastEl.textContent = `Monolith scan: ${target.country} (${target.incarcerationPer100k}/100k)`;
+        activeRings.push({ lat: target.lat, lng: target.lng, maxR: cfg.ringMaxR(), propagationSpeed: cfg.ringSpeed() });
+      } else if (lensKey === "renewable") {
+        const target = pickWeighted("renewableSharePct", totalRenewableWeight);
+        lensEvents.renewable++;
+        sessionEl.textContent = lensEvents.renewable.toLocaleString();
+        lastEl.textContent = `Grid pulse: ${target.country} (${target.renewableSharePct.toFixed(1)}%)`;
+        activeRings.push({ lat: target.lat, lng: target.lng, maxR: cfg.ringMaxR(), propagationSpeed: cfg.ringSpeed() });
+      } else if (lensKey === "life") {
+        const target = pickWeighted("lifeExpectancyYrs", totalLifeWeight);
+        lensEvents.life++;
+        sessionEl.textContent = lensEvents.life.toLocaleString();
+        lastEl.textContent = `Cohort ping: ${target.country} (${target.lifeExpectancyYrs.toFixed(1)} yrs)`;
+        activeRings.push({ lat: target.lat, lng: target.lng, maxR: cfg.ringMaxR(), propagationSpeed: cfg.ringSpeed() });
+      }
+      if (activeRings.length > 22) activeRings.shift();
+      world.ringsData([...activeRings]);
+    }
+
+    setInterval(() => {
+      if (currentLens !== "water") return;
+      const elapsedSec = (Date.now() - sessionWaterStart) / 1000;
+      sessionEl.textContent = Math.floor(elapsedSec * waterM3PerSec).toLocaleString();
+    }, 100);
+
+    const RANK_META = {
+      births: {
+        tag: "Births/yr",
+        value: d => d.annualBirths,
+        format: d => `${(d.annualBirths / 1e6).toFixed(2)}M`
+      },
+      water: {
+        tag: "Bm³/yr",
+        value: d => d.annualWaterBm3,
+        format: d => `${d.annualWaterBm3.toFixed(1)}B`
+      },
+      smoking: {
+        tag: "Smokers %",
+        value: d => d.smokingRatePct,
+        format: d => `${d.smokingRatePct.toFixed(1)}%`
+      },
+      crime: {
+        tag: "Per 100k",
+        value: d => d.homicideRatePer100k,
+        format: d => d.homicideRatePer100k.toFixed(1)
+      },
+      incarceration: {
+        tag: "Per 100k",
+        value: d => d.incarcerationPer100k,
+        format: d => `${d.incarcerationPer100k}`
+      },
+      space: {
+        tag: "Orbital",
+        value: null,
+        format: null
+      },
+      renewable: {
+        tag: "Clean %",
+        value: d => d.renewableSharePct,
+        format: d => `${d.renewableSharePct.toFixed(1)}%`
+      },
+      life: {
+        tag: "Years",
+        value: d => d.lifeExpectancyYrs,
+        format: d => `${d.lifeExpectancyYrs.toFixed(1)}y`
+      },
+      quakes: {
+        tag: "Mag (24h)",
+        value: null,
+        format: null
+      }
+    };
+
+   function renderTop5Ranking(lensKey) {
+      const meta = RANK_META[lensKey];
+      const listEl = document.getElementById("rankingList");
+      document.getElementById("rankMetricTag").textContent = meta.tag;
+
+      if (lensKey === "space") {
+        const kpPct = Math.min(100, Math.max(6, (latestKp / 9) * 100));
+        listEl.innerHTML = `
+          <div class="rank-row" style="cursor:default;">
+            <div class="rank-meta">
+              <span class="rank-name">ISS Ground Track</span>
+              <span class="rank-val">LEO ~420 km</span>
+            </div>
+            <div class="rank-bar-bg">
+              <div class="rank-bar-fill" style="width:100%;"></div>
+            </div>
+          </div>
+          <div class="rank-row" style="cursor:default;">
+            <div class="rank-meta">
+              <span class="rank-name">NOAA SWPC Kp</span>
+              <span class="rank-val">${latestKp.toFixed(1)} / 9.0</span>
+            </div>
+            <div class="rank-bar-bg">
+              <div class="rank-bar-fill" style="width:${kpPct.toFixed(1)}%;"></div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+      if (lensKey === "quakes") {
+        const top5 = latestQuakes.slice(0, 5);
+        if (!top5.length) {
+          listEl.innerHTML = `<div class="rank-row" style="cursor:default;"><div class="rank-meta"><span class="rank-name">Awaiting USGS feed...</span><span class="rank-val">—</span></div></div>`;
+          return;
+        }
+        const maxMag = Math.max(1, top5[0].mag);
+        listEl.innerHTML = top5.map((q, idx) => {
+          const pct = Math.max(8, (q.mag / maxMag) * 100);
+          return `
+            <div class="rank-row" data-lat="${q.lat}" data-lng="${q.lng}">
+              <div class="rank-meta">
+                <span class="rank-name">${idx + 1}. ${q.title}</span>
+                <span class="rank-val">M${q.mag.toFixed(1)}</span>
+              </div>
+              <div class="rank-bar-bg">
+                <div class="rank-bar-fill" style="width:${pct.toFixed(1)}%;"></div>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        listEl.querySelectorAll(".rank-row[data-lat]").forEach(row => {
+          row.addEventListener("click", () => {
+            setAutoRotate(false);
+            world.pointOfView({ lat: Number(row.dataset.lat), lng: Number(row.dataset.lng), altitude: 1.55 }, 1100);
+          });
+        });
+        return;
+      }
+
+      const top5 = [...GLOBAL_DATA]
+        .sort((a, b) => meta.value(b) - meta.value(a))
+        .slice(0, 5);
+
+      const maxVal = Math.max(1, meta.value(top5[0]));
+
+      listEl.innerHTML = top5.map((d, idx) => {
+        const pct = Math.max(6, (meta.value(d) / maxVal) * 100);
+        return `
+          <div class="rank-row" data-country="${d.country}">
+            <div class="rank-meta">
+              <span class="rank-name">${idx + 1}. ${d.country}</span>
+              <span class="rank-val">${meta.format(d)}</span>
+            </div>
+            <div class="rank-bar-bg">
+              <div class="rank-bar-fill" style="width:${pct.toFixed(1)}%;"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      listEl.querySelectorAll(".rank-row[data-country]").forEach(row => {
+        row.addEventListener("click", () => {
+          selectCountryByName(row.dataset.country, true);
+        });
+      });
+    }
+    let issTimer = null;
+    let quakeTimer = null;
+    let latestQuakes = [];
+    let latestKp = 3.2;
+    const issTrack = [];
+
+    function kpGlowColor(kp) {
+      if (kp >= 7) return "#f43f5e";      // severe storm
+      if (kp >= 5) return "#f59e0b";      // geomagnetic storm
+      return "#34d399";                   // quiet / unsettled
+    }
+
+    async function fetchKpIndex() {
+      try {
+        const res = await fetch("https://services.swpc.noaa.gov/json/planetary_k_index_1m.json");
+        if (!res.ok) throw new Error("kp fetch failed");
+        const rows = await res.json();
+        const last = rows[rows.length - 1];
+        const parsed = Number(last?.kp_index ?? last?.estimated_kp);
+        if (Number.isFinite(parsed)) latestKp = parsed;
+      } catch {
+        latestKp = 3.2;
+      }
+      return latestKp;
+    }
+
+    async function pollIssAndSpaceWeather() {
+      if (currentLens !== "space") return;
+      const kp = await fetchKpIndex();
+      const glow = kpGlowColor(kp);
+
+      let lat = 0;
+      let lng = 0;
+      let altKm = 420;
+      let velKmh = 27600;
+
+      try {
+        const res = await fetch("https://api.wheretheiss.at/v1/satellites/25544");
+        if (!res.ok) throw new Error("iss fetch failed");
+        const data = await res.json();
+        lat = Number(data.latitude);
+        lng = Number(data.longitude);
+        altKm = Number(data.altitude);
+        velKmh = Number(data.velocity);
+      } catch {
+        const t = Date.now() / 60000;
+        lat = Math.sin(t) * 51.6;
+        lng = ((t * 24) % 360) - 180;
+      }
+
+     // Split trail on antimeridian wrap so globe.gl doesn't draw a chord across the map
+      const prev = issTrack[issTrack.length - 1];
+      if (prev && Math.abs(prev[1] - lng) > 180) {
+        issTrack.length = 0;
+      }
+      issTrack.push([lat, lng, 0.04]);
+      if (issTrack.length > 60) issTrack.shift();
+
+      world
+        .atmosphereColor(glow)
+        .pathPointLat(p => p[0])
+        .pathPointLng(p => p[1])
+        .pathPointAlt(p => p[2] ?? 0.04)
+        .pathsData(issTrack.length > 1 ? [issTrack] : [])
+        .pathColor(() => glow)
+        .pathStroke(2.4)
+        .pathDashLength(0.45)
+        .pathDashGap(0.15)
+        .pathDashAnimateTime(12000);
+
+      activeRings.push({
+        lat,
+        lng,
+        maxR: Math.min(18, 4.5 + kp * 1.6),
+        propagationSpeed: 2.4
+      });
+      if (activeRings.length > 8) activeRings.shift();
+      world.ringsData([...activeRings]);
+
+      sessionEl.textContent = kp.toFixed(1);
+      lastEl.textContent = `ISS ${lat.toFixed(1)}°, ${lng.toFixed(1)}° • ${Math.round(altKm)} km`;
+
+      const metaEl = document.getElementById("spaceMeta");
+      metaEl.classList.add("visible");
+      metaEl.innerHTML = `
+        <div><strong>Velocity:</strong> ${Math.round(velKmh).toLocaleString()} km/h</div>
+        <div><strong>Kp Aurora Glow:</strong> ${kp >= 5 ? "Storm active" : "Nominal"}</div>
+      `;
+      renderTop5Ranking("space");
+    }
+    async function pollEarthquakes() {
+      if (currentLens !== "quakes") return;
+
+      try {
+        const res = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson");
+        if (!res.ok) throw new Error("usgs fetch failed");
+        const geo = await res.json();
+        const features = Array.isArray(geo.features) ? geo.features : [];
+
+        latestQuakes = features
+          .map(f => {
+            const coords = f.geometry?.coordinates || [];
+            return {
+              title: f.properties?.title || "Earthquake",
+              mag: Number(f.properties?.mag ?? 0),
+              lng: Number(coords[0]),
+              lat: Number(coords[1]),
+              depthKm: Number(coords[2] ?? 0)
+            };
+          })
+          .filter(q => Number.isFinite(q.lat) && Number.isFinite(q.lng) && Number.isFinite(q.mag))
+          .sort((a, b) => b.mag - a.mag);
+
+        const ringSample = latestQuakes.slice(0, 28).map(q => ({
+          lat: q.lat,
+          lng: q.lng,
+          maxR: Math.min(16, Math.max(2.2, q.mag * 2.1)),
+          propagationSpeed: Math.min(4.2, Math.max(1.2, q.mag * 0.45))
+        }));
+
+        activeRings.length = 0;
+        activeRings.push(...ringSample);
+        world.ringsData([...activeRings]);
+
+        sessionEl.textContent = latestQuakes.length.toLocaleString();
+        const strongest = latestQuakes[0];
+        lastEl.textContent = strongest
+          ? `Strongest: M${strongest.mag.toFixed(1)} • ${strongest.title}`
+          : "No quakes reported in feed";
+
+        const metaEl = document.getElementById("spaceMeta");
+        metaEl.classList.add("visible");
+        metaEl.innerHTML = strongest
+          ? `<div><strong>Max Depth:</strong> ${Math.round(strongest.depthKm)} km</div><div><strong>Feed Window:</strong> Rolling 24 hours</div>`
+          : "";
+      } catch {
+        sessionEl.textContent = "—";
+        lastEl.textContent = "USGS feed unreachable; retrying...";
+      }
+
+      renderTop5Ranking("quakes");
+    }
+
+    function switchLens(lensKey) {
+      currentLens = lensKey;
+      const cfg = LENSES[lensKey];
+
+      applyThemeVars(cfg);
+      renderTop5Ranking(lensKey);
+      refreshPolygons();
+      subtitleEl.textContent = cfg.subtitle;
+      counterLabelEl.textContent = cfg.counterLabel;
+      sourceBadgeEl.textContent = cfg.sourceBadge;
+
+      document.querySelectorAll(".lens-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.lens === lensKey);
+      });
+
+      activeRings.length = 0;
+      world.ringsData([]);
+      world
+        .atmosphereColor(cfg.atmosphere)
+        .pointColor(cfg.pointColor)
+        .pointAltitude(cfg.pointAltitude)
+        .pointRadius(cfg.pointRadius)
+        .pointLabel(cfg.pointLabel)
+        .ringColor(cfg.ringColor);
+
+      if (pulseTimer) clearInterval(pulseTimer);
+      if (issTimer) {
+        clearInterval(issTimer);
+        issTimer = null;
+      }
+      if (quakeTimer) {
+        clearInterval(quakeTimer);
+        quakeTimer = null;
+      }
+
+      const spaceMetaEl = document.getElementById("spaceMeta");
+      spaceMetaEl.classList.toggle("visible", lensKey === "space" || lensKey === "quakes");
+      if (lensKey !== "space" && lensKey !== "quakes") spaceMetaEl.innerHTML = "";
+
+      if (lensKey === "space") {
+        world.pathsData([]);
+        sessionEl.textContent = latestKp.toFixed(1);
+        lastEl.textContent = "Acquiring ISS & NOAA Kp lock...";
+        pollIssAndSpaceWeather();
+        issTimer = setInterval(pollIssAndSpaceWeather, cfg.intervalMs);
+        return;
+      }
+
+      if (lensKey === "quakes") {
+        world.pathsData([]);
+        sessionEl.textContent = latestQuakes.length ? latestQuakes.length.toLocaleString() : "…";
+        lastEl.textContent = "Fetching USGS 24h GeoJSON...";
+        pollEarthquakes();
+        quakeTimer = setInterval(pollEarthquakes, cfg.intervalMs);
+        return;
+      }
+      world.pathsData([]);
+      if (lensKey === "births") {
+        sessionEl.textContent = sessionBirths.toLocaleString();
+      } else if (lensKey === "water") {
+        sessionWaterStart = Date.now();
+        sessionEl.textContent = "0";
+      } else {
+        sessionEl.textContent = lensEvents[lensKey].toLocaleString();
+      }
+      lastEl.textContent = "Streaming lens telemetry...";
+      spawnPulseForLens(lensKey);
+      pulseTimer = setInterval(() => spawnPulseForLens(lensKey), cfg.intervalMs);
+    }
+
+    document.querySelectorAll(".lens-btn[data-lens]").forEach(btn => {
+      btn.addEventListener("click", () => switchLens(btn.dataset.lens));
+    });
+let AVAILABLE_COUNTRIES = GLOBAL_DATA.map(d => d.country);
+
+ function resolveCountryQuery(rawQuery) {
+      const cleaned = rawQuery.trim();
+      if (!cleaned) return null;
+      const lower = cleaned.toLowerCase();
+
+      const baseMatch = GLOBAL_DATA.find(d => d.country.toLowerCase() === lower);
+      if (baseMatch) return baseMatch.country;
+
+      const aliasEntry = Object.entries(COUNTRY_ALIASES)
+        .find(([k, v]) => k.toLowerCase() === lower || v.toLowerCase() === lower);
+      if (aliasEntry) return aliasEntry[1];
+
+      const exactTopo = AVAILABLE_COUNTRIES.find(name => name.toLowerCase() === lower);
+      if (exactTopo) return exactTopo;
+
+      const startsWith = AVAILABLE_COUNTRIES.find(name => name.toLowerCase().startsWith(lower));
+      if (startsWith) return startsWith;
+
+      const includes = AVAILABLE_COUNTRIES.find(name => name.toLowerCase().includes(lower));
+      if (includes) return includes;
+
+      return null;
+    }
+    let lastSearchedCountry = "";
+ function flyToCountry() {
+      const inputEl = document.getElementById("countrySearch");
+      const raw = inputEl.value.trim();
+      const targetName = resolveCountryQuery(raw);
+      if (!targetName) {
+        lastEl.textContent = `No country found for "${raw}"`;
+        selectedCountryName = null;
+        document.getElementById("selectionCard").classList.remove("visible");
+        refreshPolygons();
+        return;
+      }
+      inputEl.value = targetName;
+      lastSearchedCountry = targetName;
+      selectCountryByName(targetName, true, { allowEstimate: false });
+    }
+
+    const flyBtn = document.getElementById("flyBtn");
+    flyBtn.type = "button";
+    flyBtn.addEventListener("click", flyToCountry);
+
+    document.getElementById("countrySearch").addEventListener("keydown", e => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        flyToCountry();
+      }
+    });
+    const searchInput = document.getElementById("countrySearch");
+    const clearSearchBtn = document.getElementById("clearSearchBtn");
+
+    searchInput.addEventListener("focus", () => {
+      if (searchInput.value.trim()) {
+        lastSearchedCountry = searchInput.value.trim();
+        searchInput.value = "";
+      }
+    });
+
+    searchInput.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (!searchInput.value.trim() && lastSearchedCountry) {
+          searchInput.value = lastSearchedCountry;
+        }
+      }, 150);
+    });
+
+    clearSearchBtn.addEventListener("click", () => {
+      lastSearchedCountry = "";
+      searchInput.value = "";
+      searchInput.focus();
+    });
+
+    switchLens("births");
+  </script>
+</body>
+</html>
